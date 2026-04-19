@@ -1,0 +1,485 @@
+================================================================
+     GAS STATION MANAGEMENT SYSTEM - Complete Blueprint
+             (Updated: Features, Data Storage & Approach)
+================================================================
+
+SYSTEM KA OVERVIEW
+------------------
+Ye system ek owner ke liye hai jo gas (kg mein) kharidta aur
+bechta hai. System mein purchases, sales, stock aur monthly
+reports sab kuch hoga. Is document mein har feature ka detail,
+monthly data store karne ka tarika, aur best approach explain
+ki gayi hai.
+
+
+================================================================
+SECTION 1: FEATURES KAM KAISE KARTI HAIN (Detailed Working)
+================================================================
+
+------------------------------------------------------------
+1A. PURCHASE FEATURE - Kaam Kaise Karta Hai
+------------------------------------------------------------
+
+STEP-BY-STEP WORKING:
+
+1. Owner "Add Purchase" button dabata hai
+2. Ek form khulta hai jisme ye fields hoti hain:
+   - Supplier Name     -> text input
+   - Date              -> default aaj ki date (change bhi ho sakti)
+   - Quantity (kg)     -> number input (e.g., 500)
+   - Rate per kg       -> number input (e.g., Rs. 250)
+   - Total Amount      -> AUTO-CALCULATE (500 x 250 = Rs. 125,000)
+                         owner type nahi karta, system khud bharta hai
+   - Payment Status    -> dropdown: Paid / Pending / Partial
+   - Invoice No.       -> optional text
+   - Notes             -> optional extra info
+
+3. Owner SAVE dabata hai
+4. BACKEND MEIN YE HOTA HAI:
+   a) Naya row "transactions" table mein insert hota hai
+      (transaction_type = "Purchase")
+   b) inventory_stock table mein current_stock_kg BARH jata hai
+      new_stock = old_stock + quantity_entered
+   c) avg_purchase_rate recalculate hoti hai
+   d) Dashboard ke stats live update ho jaate hain
+5. Owner ko success message milta hai: "Purchase saved!"
+
+EXAMPLE:
+  Pehle stock: 200 kg
+  New purchase: 500 kg at Rs. 250/kg
+  After save:   Stock = 700 kg, Total cost = Rs. 125,000
+
+------------------------------------------------------------
+1B. SALE FEATURE - Kaam Kaise Karta Hai
+------------------------------------------------------------
+
+STEP-BY-STEP WORKING:
+
+1. Owner "Add Sale" button dabata hai
+2. Form khulta hai:
+   - Customer Name     -> optional
+   - Date              -> default aaj
+   - Available Stock   -> SYSTEM DIKHATA HAI (read-only)
+                         e.g., "Available: 700 kg"
+   - Quantity (kg)     -> number input
+   - Rate per kg       -> number input (selling rate)
+   - Total Amount      -> AUTO-CALCULATE
+   - Payment Status    -> Paid / Pending / Partial
+   - Notes             -> optional
+
+3. Jaise hi owner quantity type karta hai:
+   - System INSTANTLY check karta hai: quantity <= available stock?
+   - Agar nahi -> Red warning: "Only 700 kg available!"
+   - Save button DISABLE ho jata hai
+
+4. Owner SAVE dabata hai (sirf tab jab stock available ho)
+5. BACKEND MEIN:
+   a) Naya row "transactions" table mein (transaction_type = "Sale")
+   b) inventory_stock mein current_stock_kg GHAT jata hai
+      new_stock = old_stock - quantity_sold
+   c) Revenue calculate hoti hai
+   d) Dashboard update hota hai
+6. Success message: "Sale saved!"
+
+EXAMPLE:
+  Current stock:  700 kg
+  Sale entry:     300 kg at Rs. 280/kg
+  After save:     Stock = 400 kg, Revenue = Rs. 84,000
+  Profit on this: Rs. 84,000 - Rs. 75,000 (cost) = Rs. 9,000
+
+------------------------------------------------------------
+1C. STOCK / INVENTORY FEATURE - Kaam Kaise Karta Hai
+------------------------------------------------------------
+
+Stock AUTOMATICALLY manage hoti hai - owner ko manually
+update nahi karna. Ye rules follow hoti hain:
+
+  Purchase save hone pe -> stock += purchase_quantity
+  Sale save hone pe     -> stock -= sale_quantity
+  Entry delete hone pe  -> stock reverse ho jati hai
+
+STOCK PAGE PE YE DIKTA HAI:
+  - Current stock: 400 kg
+  - Stock value:   400 x Rs. 250 (avg rate) = Rs. 1,00,000
+  - Today in:      500 kg (purchases)
+  - Today out:     300 kg (sales)
+  - Low stock alert: Agar 50 kg se kam -> Orange warning
+
+STOCK HISTORY LOG (detailed view):
+  Date       | Type     | Qty    | Balance
+  -----------|----------|--------|--------
+  01-Jan     | Purchase | +500   | 700 kg
+  01-Jan     | Sale     | -300   | 400 kg
+  02-Jan     | Sale     | -100   | 300 kg
+  03-Jan     | Purchase | +200   | 500 kg
+
+------------------------------------------------------------
+1D. DASHBOARD FEATURE - Kaam Kaise Karta Hai
+------------------------------------------------------------
+
+Dashboard home screen hai. Har cheez LIVE update hoti hai
+jab bhi koi purchase ya sale save hoti hai.
+
+DASHBOARD CARDS:
+  [Current Stock]     [Today Purchase]   [Today Sale]
+  400 kg              Rs. 1,25,000       Rs. 84,000
+                      500 kg             300 kg
+
+  [This Month P/L]    [Pending Payments]  [Avg Rate]
+  Rs. +12,000         Rs. 25,000          Rs. 250/kg
+
+CALCULATIONS JO SYSTEM KARTA HAI:
+  Today Purchase   = SUM(amount) WHERE date=today AND type=Purchase
+  Today Sale       = SUM(amount) WHERE date=today AND type=Sale
+  Today P/L        = Today Sale - Today Purchase
+  Month P/L        = Month Sales - Month Purchases
+  Pending          = SUM(amount) WHERE payment_status='Pending'
+
+------------------------------------------------------------
+1E. EDIT / DELETE ENTRY FEATURE
+------------------------------------------------------------
+
+EDIT:
+  - Owner kisi bhi entry pe click kare
+  - Form khule purani values ke saath
+  - Badlav kare, SAVE kare
+  - Stock automatically recalculate ho jaye
+  - (Old entry ka effect reverse, new entry ka apply)
+
+DELETE:
+  - Delete button pe click
+  - Confirmation popup: "Are you sure?"
+  - Haan dabane pe entry remove ho
+  - Stock reverse ho jaye (e.g., sale delete = stock wapas aye)
+
+
+================================================================
+SECTION 2: MONTHLY DATA STORE KARNE KA TARIKA
+================================================================
+
+------------------------------------------------------------
+2A. APPROACH 1: CALCULATE ON THE FLY (Recommended for Start)
+------------------------------------------------------------
+
+Is approach mein alag se monthly data store NAHI hota.
+Jab bhi owner report maange, system transactions table se
+us mahine ki entries fetch karke live calculate karta hai.
+
+QUERY EXAMPLE (March 2025 ki report):
+  SELECT
+    SUM(quantity_kg)   WHERE type='Purchase' AND month=March
+    SUM(total_amount)  WHERE type='Purchase' AND month=March
+    SUM(quantity_kg)   WHERE type='Sale'     AND month=March
+    SUM(total_amount)  WHERE type='Sale'     AND month=March
+
+FAYDE:
+  + Data hamesha accurate (agar entry edit ho to report bhi update)
+  + Extra storage nahi chahiye
+  + Simple to implement
+
+NUKSAN:
+  - Agar bahut zyada entries hon to thoda slow ho sakta hai
+    (1000+ entries pe, warna fast hai)
+
+------------------------------------------------------------
+2B. APPROACH 2: MONTHLY SNAPSHOT STORE KARNA
+------------------------------------------------------------
+
+Har mahine ke end pe ek summary row save hoti hai
+"monthly_summary" table mein. Ye ek "snapshot" hai.
+
+KAB SAVE HOTI HAI:
+  Option A: Month khatam hone pe automatically
+  Option B: Owner "Close Month" button dabaye
+  Option C: Jab bhi report generate ho
+
+monthly_summary TABLE EXAMPLE ROW:
+  month_year           = "March-2025"
+  opening_stock_kg     = 200   (February end ka closing stock)
+  closing_stock_kg     = 400   (March end ka stock)
+  total_purchased_kg   = 1000
+  total_purchase_amt   = 2,50,000
+  total_sold_kg        = 800
+  total_sale_amt       = 2,24,000
+  gross_profit_loss    = -26,000  (loss hua is mahine)
+  total_pending        = 15,000
+  generated_at         = 2025-03-31 11:59 PM
+
+FAYDE:
+  + Purane months ki reports instantly available
+  + Agar transactions delete bhi ho jayen, summary safe
+  + Year-end report easily ban sakti hai
+
+NUKSAN:
+  - Agar koi purani entry edit karo to summary outdated ho jati
+    (manually regenerate karna pare)
+
+------------------------------------------------------------
+2C. RECOMMENDED: DONO KA COMBINATION (Best Practice)
+------------------------------------------------------------
+
+BEST APPROACH ye hai:
+
+  1. Transactions table = original data (hamesha accurate)
+  2. Monthly report = ALWAYS calculate from transactions
+     (not from summary table, taake accurate rahe)
+  3. Monthly summary table = sirf archive/backup ke liye
+     (month close hone pe ek snapshot save kar lo)
+
+IS TARAH:
+  - Real-time accuracy milegi (live calculations se)
+  - Historical records bhi safe rahenge (snapshots se)
+  - Purani entry edit ho to report accurate rahegi
+
+------------------------------------------------------------
+2D. OPENING STOCK KA MASLA - KAISE HANDLE KAREIN
+------------------------------------------------------------
+
+Opening stock ek tricky cheez hai. Ye kaise manage ho:
+
+  January Opening Stock = 0 (pehli baar system use ho raha)
+  February Opening Stock = January ki closing stock
+  March Opening Stock = February ki closing stock
+
+FORMULA:
+  Opening Stock (Month X) = Closing Stock (Month X-1)
+  Closing Stock (Month X) = Opening Stock + Purchases - Sales
+
+SYSTEM YE AUTOMATICALLY KARE:
+  - Pichle mahine ki last date ka stock = is mahine ka opening
+  - Ya manually owner pehli baar enter kare
+
+------------------------------------------------------------
+2E. DATA BACKUP (Monthly Data Safe Kaise Rakhen)
+------------------------------------------------------------
+
+OPTION 1: Export to Excel/CSV
+  - Har mahine report generate karo
+  - CSV ya Excel mein export karo
+  - Apne computer ya Google Drive pe save karo
+
+OPTION 2: SQLite Database File Copy
+  - Puri database ek .db file hoti hai
+  - Us file ko copy karke USB ya Google Drive pe save karo
+  - Ek file = sab kuch safe
+
+OPTION 3: Automated Backup (Advanced)
+  - Roz raat ko automatically Google Drive pe upload
+  - Sirf web app mein possible hai
+
+
+================================================================
+SECTION 3: APPROACH - KONSA SYSTEM BANAYEIN
+================================================================
+
+------------------------------------------------------------
+3A. APPROACH COMPARISON TABLE
+------------------------------------------------------------
+
+Feature              | LocalStorage  | SQLite File   | Web App
+---------------------|---------------|---------------|----------
+Setup                | Bahut Easy    | Easy          | Complex
+Internet Needed      | No            | No            | Optional
+Data Safety          | Low           | High          | Highest
+Multiple Devices     | No            | No            | Yes
+Speed                | Fast          | Fast          | Fast
+Backup               | Manual        | File copy     | Auto
+Cost                 | Free          | Free          | Hosting fee
+Best For             | Testing only  | Single PC     | Business use
+
+------------------------------------------------------------
+3B. RECOMMENDED APPROACH: Python Flask + SQLite
+------------------------------------------------------------
+
+IS APPROACH KI WAJAH:
+
+  1. SQLite ek simple database hai - sirf ek file (.db)
+  2. Koi server nahi chahiye, koi internet nahi
+  3. Data permanent rehta hai (LocalStorage se bahut behtar)
+  4. Python ke saath easily use hota hai
+  5. Kabhi bhi file copy karke backup ho sakti hai
+  6. Future mein web app mein upgrade karna asaan
+
+TECHNOLOGY STACK:
+  Frontend:  HTML + CSS + JavaScript (UI ke liye)
+  Backend:   Python Flask (simple local server)
+  Database:  SQLite (single .db file)
+  Reports:   Excel export via openpyxl library
+
+FOLDER STRUCTURE:
+  gas_station/
+  |-- app.py              <- Python Flask server (main file)
+  |-- database.db         <- SQLite database file (DATA YAHAN)
+  |-- templates/
+  |   |-- dashboard.html  <- Home / Dashboard
+  |   |-- purchase.html   <- Purchase entry form
+  |   |-- sale.html       <- Sale entry form
+  |   |-- history.html    <- All transactions list
+  |   `-- report.html     <- Monthly report page
+  `-- static/
+      |-- style.css
+      `-- script.js
+
+HOW TO RUN (Simple Steps):
+  1. Python install karo (free: python.org)
+  2. Terminal/CMD mein: pip install flask
+  3. Folder mein jao: cd gas_station
+  4. Run karo: python app.py
+  5. Browser mein kholo: http://localhost:5000
+  6. Kaam shuru!
+
+------------------------------------------------------------
+3C. SIMPLE VERSION: PURE HTML (No Installation)
+------------------------------------------------------------
+
+Agar Python setup nahi karna:
+  - Sirf ek HTML file banao
+  - Data browser ke IndexedDB mein store hoga
+  - Koi installation nahi, seedha browser mein double-click
+  - LIMITATION: Data usi browser mein, cache clear hone pe gone
+
+SUITABLE FOR: Testing, demo dekhne ke liye
+
+------------------------------------------------------------
+3D. FUTURE UPGRADE PATH
+------------------------------------------------------------
+
+Phase 1: HTML only + LocalStorage    (test karna)
+Phase 2: Python Flask + SQLite       (actual use - RECOMMENDED)
+Phase 3: MySQL database              (agar data bahut zyada ho)
+Phase 4: Move to web hosting         (multiple device access)
+Phase 5: Mobile app bhi banao        (React Native)
+
+Har phase mein DATA migrate karna asaan hai.
+SQLite se MySQL mein data transfer ek simple command se hota.
+
+
+================================================================
+SECTION 4: MONTHLY REPORT - EXACTLY KYA DIKHEGA
+================================================================
+
+MONTHLY REPORT FORMAT (Example: March 2025)
+=============================================
+
+  Business Name:    ABC Gas Station
+  Report Month:     March 2025
+  Generated On:     01-Apr-2025
+  ---------------------------------------------------
+
+  STOCK SUMMARY
+  ---------------------------------------------------
+  Opening Stock (01-Mar):          200.00 kg
+  Total Purchased This Month:    + 1000.00 kg
+  Total Sold This Month:         -  800.00 kg
+  Closing Stock (31-Mar):          400.00 kg
+
+  PURCHASE SUMMARY
+  ---------------------------------------------------
+  Number of Purchase Entries:            5
+  Total Quantity Purchased:       1,000.00 kg
+  Total Amount Spent:           Rs. 2,50,000
+  Average Purchase Rate:           Rs. 250/kg
+
+  SALES SUMMARY
+  ---------------------------------------------------
+  Number of Sale Entries:               12
+  Total Quantity Sold:              800.00 kg
+  Total Revenue Earned:         Rs. 2,24,000
+  Average Selling Rate:            Rs. 280/kg
+
+  PROFIT / LOSS
+  ---------------------------------------------------
+  Total Revenue:                Rs. 2,24,000
+  Cost of Gas Sold (800 x 250): Rs. 2,00,000
+  Gross Profit:                 Rs.  +24,000   (PROFIT)
+
+  PENDING PAYMENTS
+  ---------------------------------------------------
+  Total Pending Amount:           Rs. 15,000
+  Number of Pending Entries:               3
+
+  DAY-WISE BREAKDOWN
+  ---------------------------------------------------
+  Date    | Purchase(kg) | Sale(kg) | Daily P/L
+  --------|--------------|----------|------------
+  01-Mar  |     200      |    50    | +Rs. 1,500
+  02-Mar  |       0      |    80    | +Rs. 2,400
+  03-Mar  |     300      |   100    | +Rs. 2,000
+  ...     |     ...      |   ...    |    ...
+  31-Mar  |       0      |    30    | +Rs.   900
+  ---------------------------------------------------
+  TOTAL   |    1000      |   800    | +Rs. 24,000
+
+  EXPORT OPTIONS:
+  [Print Report]   [Export to Excel]   [Save as PDF]
+
+
+================================================================
+SECTION 5: DATABASE STRUCTURE (Final Version)
+================================================================
+
+TABLE 1: transactions (MAIN TABLE - sab kuch yahan hai)
+---------------------------------------------------------
+Column Name          | Type        | Description
+---------------------|-------------|---------------------------
+transaction_id       | INT (PK)    | Unique ID, auto-increment
+transaction_type     | TEXT        | "Purchase" ya "Sale"
+date                 | DATE        | Entry ki date
+time                 | TIME        | Entry ka time
+party_name           | TEXT        | Supplier / Customer name
+quantity_kg          | DECIMAL     | Kitna gas (kg)
+rate_per_kg          | DECIMAL     | Rate per kg (Rs.)
+total_amount         | DECIMAL     | quantity x rate
+payment_status       | TEXT        | Paid / Pending / Partial
+invoice_number       | TEXT        | Bill number (optional)
+notes                | TEXT        | Extra info (optional)
+created_at           | TIMESTAMP   | Record creation time
+
+TABLE 2: inventory_stock (REAL-TIME STOCK - 1 row only)
+---------------------------------------------------------
+Column Name          | Type        | Description
+---------------------|-------------|---------------------------
+stock_id             | INT (PK)    | Always just 1 row
+current_stock_kg     | DECIMAL     | Abhi ka total stock
+last_updated         | TIMESTAMP   | Last update time
+avg_purchase_rate    | DECIMAL     | Weighted average rate
+low_stock_alert_kg   | DECIMAL     | Alert threshold (e.g., 50)
+
+TABLE 3: monthly_summary (ARCHIVE SNAPSHOTS)
+----------------------------------------------
+Column Name              | Type     | Description
+-------------------------|----------|---------------------------
+summary_id               | INT (PK) | Unique ID
+month_year               | TEXT     | "March-2025"
+opening_stock_kg         | DECIMAL  | 1st of month ka stock
+closing_stock_kg         | DECIMAL  | Last day ka stock
+total_purchased_kg       | DECIMAL  | Month mein total kharida
+total_purchase_amount    | DECIMAL  | Total lagaya (Rs.)
+total_sold_kg            | DECIMAL  | Month mein total becha
+total_sale_amount        | DECIMAL  | Total kamaya (Rs.)
+gross_profit_loss        | DECIMAL  | + profit / - loss
+total_pending_payments   | DECIMAL  | Abhi tak pending (Rs.)
+no_of_purchases          | INT      | Purchase entries count
+no_of_sales              | INT      | Sale entries count
+generated_at             | TIMESTAMP| Report kab bani
+
+TABLE 4: settings (SYSTEM CONFIGURATION)
+------------------------------------------
+Column Name          | Type        | Description
+---------------------|-------------|---------------------------
+setting_key          | TEXT (PK)   | Setting ka naam
+setting_value        | TEXT        | Setting ki value
+
+  Common settings stored:
+  "business_name"     -> "ABC Gas Station"
+  "low_stock_limit"   -> "50"
+  "currency_symbol"   -> "Rs."
+  "opening_stock"     -> "200"  (pehli baar manually enter karein)
+  "default_buy_rate"  -> "250"  (optional)
+
+
+================================================================
+                        END OF DOCUMENT
+     Gas Station Management System - Complete Blueprint v2
+          Features | Monthly Data Storage | Best Approach
+================================================================

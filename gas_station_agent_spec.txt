@@ -1,0 +1,925 @@
+================================================================
+   GAS STATION MANAGEMENT SYSTEM — AGENT CODE GENERATION SPEC
+      Backend  : Java 17 + Spring Boot 3.2
+      Database : PostgreSQL 15+
+      Frontend : React 18 (Vanilla JavaScript — NO TypeScript)
+                        Version: 3.0
+================================================================
+
+YOU ARE AN AI CODING AGENT. GENERATE A COMPLETE, FULLY WORKING
+GAS STATION MANAGEMENT SYSTEM. FOLLOW EVERY SECTION EXACTLY.
+DO NOT SKIP ANY FILE. GENERATE COMPLETE CODE FOR EVERY FILE.
+
+================================================================
+SECTION 1: PROJECT OVERVIEW
+================================================================
+
+Project Name   : Gas Station Management System
+Description    : A full-stack web application for a gas station
+                 owner to record gas purchases, gas sales, track
+                 inventory stock in real-time, and generate
+                 monthly profit/loss reports.
+Gas Unit       : Kilograms (kg)
+Currency       : Pakistani Rupees (Rs.)
+UI Language    : English
+
+================================================================
+SECTION 2: TECHNOLOGY STACK (STRICT — DO NOT CHANGE)
+================================================================
+
+BACKEND
+  Language      : Java 17
+  Framework     : Spring Boot 3.2.x
+  ORM           : Spring Data JPA + Hibernate
+  API           : REST API — JSON responses
+  Build         : Maven
+  Port          : 8080
+
+DATABASE
+  Engine        : PostgreSQL 15+
+  DB Name       : gas_station_db
+  Host          : localhost
+  Port          : 5432
+  Username      : postgres
+  Password      : postgres
+
+FRONTEND
+  Framework     : React 18
+  Language      : JavaScript (NO TypeScript, NO .tsx files)
+  Build Tool    : Vite
+  HTTP Client   : Axios
+  Routing       : React Router DOM v6
+  Styling       : Plain CSS (no Tailwind, no MUI, no Bootstrap)
+  State         : React useState + useEffect (no Redux)
+  Port          : 5173
+
+COMMUNICATION
+  Frontend calls Backend via REST API
+  Backend base URL in frontend: http://localhost:8080/api
+  CORS must be enabled on backend for http://localhost:5173
+
+================================================================
+SECTION 3: FULL PROJECT STRUCTURE
+================================================================
+
+TWO SEPARATE FOLDERS — one for backend, one for frontend.
+
+── BACKEND ─────────────────────────────────────────────────────
+
+gas-station-backend/
+|-- pom.xml
+|-- schema.sql                          <- Run in PostgreSQL first
+|-- README.md
+`-- src/main/
+    |-- java/com/gasstation/
+    |   |-- GasStationApplication.java
+    |   |-- config/
+    |   |   `-- CorsConfig.java         <- Allow http://localhost:5173
+    |   |-- model/
+    |   |   |-- Transaction.java        <- JPA Entity
+    |   |   |-- InventoryStock.java     <- JPA Entity
+    |   |   |-- MonthlySummary.java     <- JPA Entity
+    |   |   `-- Setting.java            <- JPA Entity
+    |   |-- repository/
+    |   |   |-- TransactionRepository.java
+    |   |   |-- InventoryStockRepository.java
+    |   |   |-- MonthlySummaryRepository.java
+    |   |   `-- SettingRepository.java
+    |   |-- service/
+    |   |   |-- TransactionService.java
+    |   |   |-- StockService.java
+    |   |   `-- ReportService.java
+    |   |-- controller/
+    |   |   |-- TransactionController.java
+    |   |   |-- StockController.java
+    |   |   |-- ReportController.java
+    |   |   `-- SettingController.java
+    |   `-- dto/
+    |       |-- TransactionDTO.java
+    |       |-- DashboardDTO.java
+    |       `-- MonthlyReportDTO.java
+    `-- resources/
+        `-- application.properties
+
+── FRONTEND ─────────────────────────────────────────────────────
+
+gas-station-frontend/
+|-- package.json
+|-- vite.config.js
+|-- index.html
+`-- src/
+    |-- main.jsx                        <- React entry point
+    |-- App.jsx                         <- Router setup
+    |-- api/
+    |   `-- axios.js                    <- Axios base config
+    |-- pages/
+    |   |-- Dashboard.jsx
+    |   |-- Purchase.jsx
+    |   |-- Sale.jsx
+    |   |-- History.jsx
+    |   `-- Report.jsx
+    |-- components/
+    |   |-- Navbar.jsx
+    |   |-- StatCard.jsx
+    |   |-- TransactionTable.jsx
+    |   `-- AlertMessage.jsx
+    `-- styles/
+        `-- main.css
+
+================================================================
+SECTION 4: BACKEND — pom.xml DEPENDENCIES
+================================================================
+
+Spring Boot Parent version : 3.2.x
+Java version               : 17
+
+Required dependencies:
+  1. spring-boot-starter-web
+  2. spring-boot-starter-data-jpa
+  3. postgresql (org.postgresql:postgresql) — runtime scope
+  4. spring-boot-starter-validation
+  5. lombok — include annotation processor in maven-compiler-plugin
+  6. spring-boot-devtools — runtime, optional=true
+  7. spring-boot-starter-test — test scope
+
+================================================================
+SECTION 5: BACKEND — application.properties
+================================================================
+
+server.port=8080
+
+spring.datasource.url=jdbc:postgresql://localhost:5432/gas_station_db
+spring.datasource.username=postgres
+spring.datasource.password=postgres
+spring.datasource.driver-class-name=org.postgresql.Driver
+
+spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.hibernate.ddl-auto=validate
+spring.jpa.show-sql=false
+
+spring.sql.init.mode=never
+
+spring.jackson.serialization.write-dates-as-timestamps=false
+
+================================================================
+SECTION 6: DATABASE SCHEMA (schema.sql)
+================================================================
+
+Run this file manually in PostgreSQL BEFORE starting the backend.
+Use "CREATE TABLE IF NOT EXISTS" for all tables.
+
+---- TABLE 1: transactions ----------------------------------------
+CREATE TABLE IF NOT EXISTS transactions (
+    transaction_id   SERIAL PRIMARY KEY,
+    transaction_type VARCHAR(10)    NOT NULL CHECK (transaction_type IN ('Purchase','Sale')),
+    date             DATE           NOT NULL,
+    time             TIME           NOT NULL,
+    party_name       VARCHAR(255),
+    quantity_kg      NUMERIC(10,3)  NOT NULL CHECK (quantity_kg > 0),
+    rate_per_kg      NUMERIC(10,2)  NOT NULL CHECK (rate_per_kg > 0),
+    total_amount     NUMERIC(15,2)  NOT NULL,
+    payment_status   VARCHAR(10)    NOT NULL DEFAULT 'Paid'
+                                    CHECK (payment_status IN ('Paid','Pending','Partial')),
+    invoice_number   VARCHAR(100),
+    notes            TEXT,
+    created_at       TIMESTAMP      DEFAULT NOW()
+);
+
+---- TABLE 2: inventory_stock (always 1 row, id = 1) ---------------
+CREATE TABLE IF NOT EXISTS inventory_stock (
+    stock_id           INTEGER PRIMARY KEY DEFAULT 1,
+    current_stock_kg   NUMERIC(10,3)  NOT NULL DEFAULT 0,
+    avg_purchase_rate  NUMERIC(10,2)  NOT NULL DEFAULT 0,
+    low_stock_alert_kg NUMERIC(10,3)  NOT NULL DEFAULT 50,
+    last_updated       TIMESTAMP      DEFAULT NOW()
+);
+
+-- Seed the single inventory row
+INSERT INTO inventory_stock (stock_id, current_stock_kg, avg_purchase_rate, low_stock_alert_kg)
+VALUES (1, 0, 0, 50)
+ON CONFLICT (stock_id) DO NOTHING;
+
+---- TABLE 3: monthly_summary (one row per month) -------------------
+CREATE TABLE IF NOT EXISTS monthly_summary (
+    summary_id             SERIAL PRIMARY KEY,
+    month_year             VARCHAR(20)    NOT NULL UNIQUE,
+    opening_stock_kg       NUMERIC(10,3)  DEFAULT 0,
+    closing_stock_kg       NUMERIC(10,3)  DEFAULT 0,
+    total_purchased_kg     NUMERIC(10,3)  DEFAULT 0,
+    total_purchase_amount  NUMERIC(15,2)  DEFAULT 0,
+    total_sold_kg          NUMERIC(10,3)  DEFAULT 0,
+    total_sale_amount      NUMERIC(15,2)  DEFAULT 0,
+    gross_profit_loss      NUMERIC(15,2)  DEFAULT 0,
+    total_pending_payments NUMERIC(15,2)  DEFAULT 0,
+    no_of_purchases        INTEGER        DEFAULT 0,
+    no_of_sales            INTEGER        DEFAULT 0,
+    generated_at           TIMESTAMP      DEFAULT NOW()
+);
+
+---- TABLE 4: settings (key-value store) ----------------------------
+CREATE TABLE IF NOT EXISTS settings (
+    setting_key   VARCHAR(100) PRIMARY KEY,
+    setting_value TEXT         NOT NULL
+);
+
+-- Seed default settings
+INSERT INTO settings (setting_key, setting_value) VALUES
+    ('business_name',    'Gas Station'),
+    ('currency_symbol',  'Rs.'),
+    ('low_stock_limit',  '50')
+ON CONFLICT (setting_key) DO NOTHING;
+
+---- INDEXES for performance ----------------------------------------
+CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
+CREATE INDEX IF NOT EXISTS idx_transactions_type ON transactions(transaction_type);
+CREATE INDEX IF NOT EXISTS idx_transactions_month ON transactions(DATE_TRUNC('month', date));
+
+================================================================
+SECTION 7: BACKEND — JPA ENTITIES
+================================================================
+
+---- Transaction.java -----------------------------------------------
+Package     : com.gasstation.model
+Annotations : @Entity, @Table(name="transactions"), @Data (Lombok),
+              @NoArgsConstructor, @AllArgsConstructor, @Builder
+
+Fields:
+  @Id @GeneratedValue(strategy=IDENTITY)
+  Long transactionId
+
+  @Enumerated(EnumType.STRING)
+  TransactionType transactionType         <- enum: Purchase, Sale
+
+  LocalDate date
+  LocalTime time
+  String partyName
+  BigDecimal quantityKg
+  BigDecimal ratePerKg
+  BigDecimal totalAmount
+
+  @Enumerated(EnumType.STRING)
+  PaymentStatus paymentStatus             <- enum: Paid, Pending, Partial
+
+  String invoiceNumber
+  String notes
+
+  @CreationTimestamp
+  LocalDateTime createdAt
+
+Inner enums to create:
+  public enum TransactionType { Purchase, Sale }
+  public enum PaymentStatus   { Paid, Pending, Partial }
+
+---- InventoryStock.java --------------------------------------------
+Package     : com.gasstation.model
+Annotations : @Entity, @Table(name="inventory_stock"), @Data, @NoArgsConstructor
+
+Fields:
+  @Id
+  Integer stockId = 1           <- Always 1
+
+  BigDecimal currentStockKg
+  BigDecimal avgPurchaseRate
+  BigDecimal lowStockAlertKg
+  LocalDateTime lastUpdated
+
+---- MonthlySummary.java --------------------------------------------
+Package     : com.gasstation.model
+Annotations : @Entity, @Table(name="monthly_summary"), @Data,
+              @NoArgsConstructor, @AllArgsConstructor, @Builder
+
+Fields:
+  @Id @GeneratedValue(strategy=IDENTITY)
+  Long summaryId
+
+  String monthYear              <- Format: "March-2025"
+
+  BigDecimal openingStockKg
+  BigDecimal closingStockKg
+  BigDecimal totalPurchasedKg
+  BigDecimal totalPurchaseAmount
+  BigDecimal totalSoldKg
+  BigDecimal totalSaleAmount
+  BigDecimal grossProfitLoss
+  BigDecimal totalPendingPayments
+  Integer noOfPurchases
+  Integer noOfSales
+  LocalDateTime generatedAt
+
+---- Setting.java ---------------------------------------------------
+Package     : com.gasstation.model
+Annotations : @Entity, @Table(name="settings"), @Data, @NoArgsConstructor
+
+Fields:
+  @Id
+  String settingKey
+
+  String settingValue
+
+================================================================
+SECTION 8: BACKEND — REPOSITORIES
+================================================================
+
+All repositories extend JpaRepository.
+
+---- TransactionRepository ------------------------------------------
+Interface extends JpaRepository<Transaction, Long>
+
+Custom query methods (use @Query with JPQL):
+
+  // All transactions for a given month and year
+  @Query("SELECT t FROM Transaction t WHERE MONTH(t.date) = :month AND YEAR(t.date) = :year ORDER BY t.date DESC, t.time DESC")
+  List<Transaction> findByMonthAndYear(int month, int year);
+
+  // All transactions for today
+  List<Transaction> findByDateOrderByTimeDesc(LocalDate date);
+
+  // Sum of quantity for a type in a date range
+  @Query("SELECT COALESCE(SUM(t.quantityKg), 0) FROM Transaction t WHERE t.transactionType = :type AND t.date = :date")
+  BigDecimal sumQuantityByTypeAndDate(TransactionType type, LocalDate date);
+
+  // Sum of amount for a type in a date range
+  @Query("SELECT COALESCE(SUM(t.totalAmount), 0) FROM Transaction t WHERE t.transactionType = :type AND t.date = :date")
+  BigDecimal sumAmountByTypeAndDate(TransactionType type, LocalDate date);
+
+  // Monthly totals for type
+  @Query("SELECT COALESCE(SUM(t.quantityKg), 0) FROM Transaction t WHERE t.transactionType = :type AND MONTH(t.date) = :month AND YEAR(t.date) = :year")
+  BigDecimal sumQuantityByTypeAndMonth(TransactionType type, int month, int year);
+
+  @Query("SELECT COALESCE(SUM(t.totalAmount), 0) FROM Transaction t WHERE t.transactionType = :type AND MONTH(t.date) = :month AND YEAR(t.date) = :year")
+  BigDecimal sumAmountByTypeAndMonth(TransactionType type, int month, int year);
+
+  // Count by type and month
+  @Query("SELECT COUNT(t) FROM Transaction t WHERE t.transactionType = :type AND MONTH(t.date) = :month AND YEAR(t.date) = :year")
+  int countByTypeAndMonth(TransactionType type, int month, int year);
+
+  // Pending payments total
+  @Query("SELECT COALESCE(SUM(t.totalAmount), 0) FROM Transaction t WHERE t.paymentStatus IN ('Pending','Partial')")
+  BigDecimal sumPendingPayments();
+
+  // All transactions ordered by date desc
+  List<Transaction> findAllByOrderByDateDescTimeDesc();
+
+---- InventoryStockRepository ---------------------------------------
+Interface extends JpaRepository<InventoryStock, Integer>
+No custom methods needed.
+
+---- MonthlySummaryRepository ---------------------------------------
+Interface extends JpaRepository<MonthlySummary, Long>
+
+  Optional<MonthlySummary> findByMonthYear(String monthYear);
+  List<MonthlySummary> findAllByOrderByGeneratedAtDesc();
+
+---- SettingRepository ----------------------------------------------
+Interface extends JpaRepository<Setting, String>
+No custom methods needed.
+
+================================================================
+SECTION 9: BACKEND — DTOs
+================================================================
+
+---- TransactionDTO.java -------------------------------------------
+Fields (all with validation):
+  String transactionType        @NotBlank
+  LocalDate date                @NotNull
+  LocalTime time                @NotNull
+  String partyName              (nullable)
+  BigDecimal quantityKg         @NotNull @DecimalMin("0.001")
+  BigDecimal ratePerKg          @NotNull @DecimalMin("0.01")
+  BigDecimal totalAmount        (calculated, not validated)
+  String paymentStatus          @NotBlank
+  String invoiceNumber          (nullable)
+  String notes                  (nullable)
+
+---- DashboardDTO.java ---------------------------------------------
+Fields:
+  BigDecimal currentStockKg
+  BigDecimal avgPurchaseRate
+  BigDecimal lowStockAlertKg
+  boolean lowStockAlert               <- true if stock < alert threshold
+
+  BigDecimal todayPurchaseKg
+  BigDecimal todayPurchaseAmount
+  BigDecimal todaySaleKg
+  BigDecimal todaySaleAmount
+  BigDecimal todayProfitLoss          <- todaySaleAmount - todayPurchaseAmount
+
+  BigDecimal monthPurchaseKg
+  BigDecimal monthPurchaseAmount
+  BigDecimal monthSaleKg
+  BigDecimal monthSaleAmount
+  BigDecimal monthProfitLoss
+
+  BigDecimal totalPendingPayments
+
+---- MonthlyReportDTO.java -----------------------------------------
+Fields:
+  String monthYear
+  BigDecimal openingStockKg
+  BigDecimal closingStockKg
+  BigDecimal totalPurchasedKg
+  BigDecimal totalPurchaseAmount
+  BigDecimal avgPurchaseRate
+  BigDecimal totalSoldKg
+  BigDecimal totalSaleAmount
+  BigDecimal avgSaleRate
+  BigDecimal grossProfitLoss
+  BigDecimal totalPendingPayments
+  int noOfPurchases
+  int noOfSales
+  List<DailyBreakdown> dailyBreakdown
+
+  Inner class DailyBreakdown:
+    LocalDate date
+    BigDecimal purchaseKg
+    BigDecimal saleKg
+    BigDecimal dailyProfitLoss
+
+================================================================
+SECTION 10: BACKEND — SERVICE LAYER
+================================================================
+
+---- StockService.java ---------------------------------------------
+Methods:
+
+  InventoryStock getStock()
+    -> return inventoryStockRepository.findById(1).orElseThrow()
+
+  void increaseStock(BigDecimal qty, BigDecimal rate)
+    -> Fetch stock row (id=1)
+    -> new_stock = current_stock + qty
+    -> Recalculate weighted avg rate:
+       new_avg = ((current_stock * old_avg) + (qty * rate)) / new_stock
+    -> Save updated stock row
+
+  void decreaseStock(BigDecimal qty)
+    -> Fetch stock row
+    -> Check: if current_stock < qty throw InsufficientStockException
+    -> new_stock = current_stock - qty
+    -> Save
+
+  void recalculateStock()
+    -> Sum all Purchase quantities - Sum all Sale quantities
+    -> Update stock row
+    -> Use this after any edit or delete
+
+---- TransactionService.java ----------------------------------------
+Methods:
+
+  Transaction createPurchase(TransactionDTO dto)
+    1. Set transactionType = Purchase
+    2. Set time = LocalTime.now() if not provided
+    3. totalAmount = quantityKg * ratePerKg
+    4. Save transaction
+    5. Call stockService.increaseStock(qty, rate)
+    6. Return saved transaction
+
+  Transaction createSale(TransactionDTO dto)
+    1. Set transactionType = Sale
+    2. totalAmount = quantityKg * ratePerKg
+    3. Call stockService.decreaseStock(qty) — throws if insufficient
+    4. Save transaction
+    5. Return saved transaction
+
+  Transaction updateTransaction(Long id, TransactionDTO dto)
+    1. Fetch existing transaction
+    2. Call stockService.recalculateStock() AFTER saving changes
+    3. Save and return
+
+  void deleteTransaction(Long id)
+    1. Delete transaction by id
+    2. Call stockService.recalculateStock()
+
+  List<Transaction> getAllTransactions()
+    -> findAllByOrderByDateDescTimeDesc()
+
+  List<Transaction> getTransactionsByDate(LocalDate date)
+    -> findByDateOrderByTimeDesc(date)
+
+---- ReportService.java -----------------------------------------------
+Methods:
+
+  DashboardDTO getDashboardData()
+    -> Fetch stock row
+    -> Calculate today's totals (using LocalDate.now())
+    -> Calculate this month's totals
+    -> Build and return DashboardDTO
+
+  MonthlyReportDTO generateMonthlyReport(int month, int year)
+    -> Fetch all transactions for given month/year
+    -> Calculate all totals
+    -> Build daily breakdown list (group by date)
+    -> Calculate opening stock:
+         = closing stock of previous month
+         OR if first month, calculate from all prior transactions
+    -> closing stock = opening + purchased - sold
+    -> Save snapshot to monthly_summary table
+    -> Return MonthlyReportDTO
+
+  List<MonthlySummary> getAllMonthlySummaries()
+
+================================================================
+SECTION 11: BACKEND — REST CONTROLLERS
+================================================================
+
+All controllers use @RestController, @RequestMapping("/api/..."),
+and return ResponseEntity<>.
+
+---- TransactionController — /api/transactions ----------------------
+
+  POST   /api/transactions/purchase
+    Body : TransactionDTO
+    Logic: transactionService.createPurchase(dto)
+    Response: 201 Created + saved Transaction
+
+  POST   /api/transactions/sale
+    Body : TransactionDTO
+    Logic: transactionService.createSale(dto)
+    Response: 201 Created + saved Transaction
+    Error: 400 Bad Request if insufficient stock
+           with message: "Insufficient stock. Available: X kg"
+
+  GET    /api/transactions
+    Response: 200 + List<Transaction> all, ordered date desc
+
+  GET    /api/transactions?date=2025-03-15
+    Response: 200 + List<Transaction> for that date
+
+  GET    /api/transactions/{id}
+    Response: 200 + Transaction or 404
+
+  PUT    /api/transactions/{id}
+    Body : TransactionDTO
+    Logic: transactionService.updateTransaction(id, dto)
+    Response: 200 + updated Transaction
+
+  DELETE /api/transactions/{id}
+    Logic: transactionService.deleteTransaction(id)
+    Response: 204 No Content
+
+---- StockController — /api/stock -----------------------------------
+
+  GET    /api/stock
+    Response: 200 + InventoryStock (current stock data)
+
+---- ReportController — /api/reports --------------------------------
+
+  GET    /api/reports/dashboard
+    Response: 200 + DashboardDTO
+
+  GET    /api/reports/monthly?month=3&year=2025
+    Response: 200 + MonthlyReportDTO
+
+  GET    /api/reports/monthly/all
+    Response: 200 + List<MonthlySummary>
+
+---- SettingController — /api/settings ------------------------------
+
+  GET    /api/settings
+    Response: 200 + Map<String, String> all settings
+
+  PUT    /api/settings/{key}
+    Body : { "value": "New Value" }
+    Response: 200 + updated Setting
+
+================================================================
+SECTION 12: BACKEND — CORS CONFIGURATION
+================================================================
+
+Create CorsConfig.java in com.gasstation.config:
+
+  @Configuration
+  public class CorsConfig implements WebMvcConfigurer {
+    @Override
+    public void addCorsMappings(CorsRegistry registry) {
+      registry.addMapping("/api/**")
+        .allowedOrigins("http://localhost:5173")
+        .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+        .allowedHeaders("*");
+    }
+  }
+
+================================================================
+SECTION 13: FRONTEND — package.json DEPENDENCIES
+================================================================
+
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-router-dom": "^6.22.0",
+    "axios": "^1.6.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.2.0",
+    "vite": "^5.1.0"
+  }
+
+vite.config.js:
+  import { defineConfig } from 'vite'
+  import react from '@vitejs/plugin-react'
+  export default defineConfig({
+    plugins: [react()],
+    server: { port: 5173 }
+  })
+
+================================================================
+SECTION 14: FRONTEND — ROUTING (App.jsx)
+================================================================
+
+Use React Router v6 with BrowserRouter.
+
+Routes:
+  /               -> Dashboard
+  /purchase       -> Purchase page
+  /sale           -> Sale page
+  /history        -> History page
+  /report         -> Monthly Report page
+
+Include <Navbar /> component on all pages (outside Routes, inside Router).
+
+================================================================
+SECTION 15: FRONTEND — AXIOS CONFIG (src/api/axios.js)
+================================================================
+
+  import axios from 'axios';
+  const api = axios.create({ baseURL: 'http://localhost:8080/api' });
+  export default api;
+
+All pages import this `api` instance for HTTP calls.
+
+================================================================
+SECTION 16: FRONTEND — PAGES (Detailed Requirements)
+================================================================
+
+---- Dashboard.jsx --------------------------------------------------
+API call: GET /api/reports/dashboard
+
+Display these stat cards in a responsive grid:
+  - Current Stock (kg)          <- highlight red if low stock alert
+  - Today Purchase (kg + Rs.)
+  - Today Sale (kg + Rs.)
+  - Today Profit/Loss           <- green if positive, red if negative
+  - This Month Profit/Loss      <- green if positive, red if negative
+  - Pending Payments (Rs.)
+
+Show warning banner if lowStockAlert = true:
+  "Warning: Stock is low! Only X kg remaining."
+
+Auto-refresh every 30 seconds using setInterval in useEffect.
+
+---- Purchase.jsx ---------------------------------------------------
+API call: POST /api/transactions/purchase
+
+Form fields:
+  - Supplier Name    (text, optional)
+  - Date             (date input, default today)
+  - Quantity kg      (number, required, step=0.001)
+  - Rate per kg      (number, required, step=0.01)
+  - Total Amount     (read-only, auto-calculated: qty * rate)
+  - Payment Status   (select: Paid / Pending / Partial, default Paid)
+  - Invoice Number   (text, optional)
+  - Notes            (textarea, optional)
+
+Behaviour:
+  - Quantity and Rate onChange -> recalculate Total Amount instantly
+  - On submit: POST to /api/transactions/purchase
+  - On success: show green success message + reset form
+  - On error: show red error message
+
+---- Sale.jsx -------------------------------------------------------
+API calls:
+  GET  /api/stock          <- fetch current stock on page load
+  POST /api/transactions/sale
+
+Form fields:
+  - Customer Name     (text, optional)
+  - Date              (date input, default today)
+  - Available Stock   (read-only display: "Available: X kg")
+  - Quantity kg       (number, required, step=0.001)
+  - Rate per kg       (number, required, step=0.01)
+  - Total Amount      (read-only, auto-calculated)
+  - Payment Status    (select: Paid / Pending / Partial)
+  - Notes             (textarea, optional)
+
+Behaviour:
+  - On quantity change: if qty > available stock, show red inline
+    warning "Only X kg available" and disable Submit button
+  - On submit: POST to /api/transactions/sale
+  - On success: green message + reset form + refresh available stock
+  - On 400 error from backend: show backend error message
+
+---- History.jsx ----------------------------------------------------
+API calls:
+  GET /api/transactions          <- all transactions
+  DELETE /api/transactions/{id}  <- delete one
+
+Display all transactions in a table with columns:
+  Date | Time | Type | Party Name | Qty (kg) | Rate | Total | Status | Actions
+
+Features:
+  - Filter by Type (All / Purchase / Sale) — client-side filter
+  - Filter by Date range — client-side filter
+  - Search by party name — client-side filter
+  - Delete button on each row — confirm before deleting
+  - Color code rows: Purchase rows = light green, Sale rows = light blue
+  - Show "No transactions found" if list is empty
+
+---- Report.jsx -----------------------------------------------------
+API calls:
+  GET /api/reports/monthly?month=X&year=Y
+
+Controls at top:
+  - Month selector (dropdown: January to December)
+  - Year input (number, default current year)
+  - "Generate Report" button
+
+Display report sections after fetch:
+
+  STOCK SUMMARY
+    Opening Stock | Total Purchased | Total Sold | Closing Stock
+
+  PURCHASE SUMMARY
+    No. of Entries | Total Qty | Total Amount | Avg Rate
+
+  SALES SUMMARY
+    No. of Entries | Total Qty | Total Revenue | Avg Rate
+
+  PROFIT / LOSS
+    Revenue | Cost of Gas Sold | Gross Profit/Loss
+    (show green if profit, red if loss)
+
+  PENDING PAYMENTS
+    Total Pending Amount | No. of Pending Entries
+
+  DAY-WISE BREAKDOWN TABLE
+    Date | Purchase (kg) | Sale (kg) | Daily P/L
+
+  Buttons: Print (window.print()) | Export CSV (client-side JS)
+
+================================================================
+SECTION 17: FRONTEND — COMPONENTS
+================================================================
+
+---- Navbar.jsx -----------------------------------------------------
+Horizontal navigation bar with links to all 5 pages.
+Links: Dashboard | Add Purchase | Add Sale | History | Reports
+Highlight active link using NavLink from react-router-dom.
+Show business name from localStorage or hardcode "Gas Station".
+
+---- StatCard.jsx ---------------------------------------------------
+Reusable component. Props: title, value, subtitle, color
+Used in Dashboard to display metric cards.
+
+---- TransactionTable.jsx -------------------------------------------
+Reusable table component. Props: transactions, onDelete
+Used in History page.
+
+---- AlertMessage.jsx -----------------------------------------------
+Reusable component. Props: type ("success" | "error"), message
+Fades out after 4 seconds automatically.
+
+================================================================
+SECTION 18: FRONTEND — CSS (src/styles/main.css)
+================================================================
+
+Generate clean, professional CSS with:
+
+  - CSS reset (box-sizing, margin, padding)
+  - Root variables: --primary: #1F4E79, --success: #1E6B2E,
+    --danger: #C0392B, --warning: #E67E22, --bg: #F5F7FA,
+    --white: #FFFFFF, --border: #CCCCCC, --text: #333333
+  - Navbar: horizontal, dark blue background, white links,
+    active link underlined
+  - Stat cards: white background, rounded corners, subtle shadow,
+    grid layout 3 columns on desktop 1 on mobile
+  - Forms: full width inputs, labels above, clean focus states,
+    submit button in primary blue
+  - Tables: striped rows, header in dark blue, responsive
+  - Purchase rows: background #E8F5E9 (light green)
+  - Sale rows: background #E3F2FD (light blue)
+  - Success alert: green background
+  - Error alert: red background
+  - Responsive: @media max-width 768px single column layout
+
+================================================================
+SECTION 19: README.md (Generate This File)
+================================================================
+
+Include:
+  1. Prerequisites (Java 17, Maven, PostgreSQL, Node.js 18+)
+  2. Step 1: Create PostgreSQL database
+       CREATE DATABASE gas_station_db;
+  3. Step 2: Run schema.sql in the database
+  4. Step 3: Start backend
+       cd gas-station-backend
+       mvn spring-boot:run
+  5. Step 4: Start frontend
+       cd gas-station-frontend
+       npm install
+       npm run dev
+  6. Step 5: Open http://localhost:5173
+  7. Environment variables section (DB credentials)
+  8. API endpoints summary
+
+================================================================
+SECTION 20: BUSINESS LOGIC RULES (AGENT MUST ENFORCE THESE)
+================================================================
+
+STOCK RULES:
+  Rule 1 : A sale CANNOT be saved if quantity > current stock.
+           Backend must throw exception and return 400 error.
+  Rule 2 : total_amount = quantity_kg * rate_per_kg
+           Always calculate this on the backend — never trust client value.
+  Rule 3 : When a transaction is deleted or edited, recalculate
+           the entire stock from scratch (sum all purchases - sum all sales).
+  Rule 4 : avg_purchase_rate uses weighted average formula:
+           new_avg = ((old_stock * old_avg) + (new_qty * new_rate))
+                     / (old_stock + new_qty)
+
+REPORT RULES:
+  Rule 5 : Opening stock of a month = closing stock of previous month.
+           If no previous month exists, opening stock = 0.
+  Rule 6 : Closing stock = opening_stock + total_purchased - total_sold
+  Rule 7 : Gross Profit/Loss = total_sale_amount - cost_of_gas_sold
+           cost_of_gas_sold = total_sold_kg * avg_purchase_rate
+
+VALIDATION RULES:
+  Rule 8 : quantity_kg must be > 0
+  Rule 9 : rate_per_kg must be > 0
+  Rule 10: transaction_type must be exactly "Purchase" or "Sale"
+  Rule 11: payment_status must be exactly "Paid", "Pending", or "Partial"
+  Rule 12: date cannot be in the future (warn but allow)
+
+================================================================
+SECTION 21: ERROR HANDLING
+================================================================
+
+Backend:
+  - Return proper HTTP status codes (200, 201, 400, 404, 500)
+  - Return JSON error body: { "error": "message here" }
+  - Use @ControllerAdvice for global exception handling
+  - Create InsufficientStockException (RuntimeException)
+  - Create ResourceNotFoundException (RuntimeException)
+
+Frontend:
+  - Wrap all API calls in try/catch
+  - Show user-friendly error messages via AlertMessage component
+  - Never show raw stack traces to the user
+  - Show loading spinner (simple CSS spinner) during API calls
+
+================================================================
+SECTION 22: FINAL CHECKLIST FOR AGENT
+================================================================
+
+Before finishing, verify you have generated ALL of these:
+
+BACKEND FILES:
+  [ ] pom.xml
+  [ ] application.properties
+  [ ] schema.sql
+  [ ] GasStationApplication.java
+  [ ] CorsConfig.java
+  [ ] Transaction.java (with enums)
+  [ ] InventoryStock.java
+  [ ] MonthlySummary.java
+  [ ] Setting.java
+  [ ] TransactionRepository.java
+  [ ] InventoryStockRepository.java
+  [ ] MonthlySummaryRepository.java
+  [ ] SettingRepository.java
+  [ ] TransactionService.java
+  [ ] StockService.java
+  [ ] ReportService.java
+  [ ] TransactionController.java
+  [ ] StockController.java
+  [ ] ReportController.java
+  [ ] SettingController.java
+  [ ] TransactionDTO.java
+  [ ] DashboardDTO.java
+  [ ] MonthlyReportDTO.java
+
+FRONTEND FILES:
+  [ ] package.json
+  [ ] vite.config.js
+  [ ] index.html
+  [ ] src/main.jsx
+  [ ] src/App.jsx
+  [ ] src/api/axios.js
+  [ ] src/pages/Dashboard.jsx
+  [ ] src/pages/Purchase.jsx
+  [ ] src/pages/Sale.jsx
+  [ ] src/pages/History.jsx
+  [ ] src/pages/Report.jsx
+  [ ] src/components/Navbar.jsx
+  [ ] src/components/StatCard.jsx
+  [ ] src/components/TransactionTable.jsx
+  [ ] src/components/AlertMessage.jsx
+  [ ] src/styles/main.css
+
+OTHER:
+  [ ] README.md
+
+================================================================
+                        END OF SPEC
+   Gas Station Management System — Java + PostgreSQL + React JS
+================================================================
